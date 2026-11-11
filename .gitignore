@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Datos reales del diario: nunca se suben
+data/historial/
+*.wav
+*.db
+.venv/
