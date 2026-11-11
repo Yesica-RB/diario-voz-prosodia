@@ -25,6 +25,7 @@ class Prosodia:
     variacion_tono_st: float     # desviación del tono en semitonos (monotonía vs. expresividad)
     num_pausas: int
     pausa_media_s: float
+    proporcion_saturada: float   # muestras al límite (micro demasiado cerca o alto)
 
     def a_dict(self) -> dict:
         return asdict(self)
@@ -90,4 +91,5 @@ def extraer(ruta_audio: str, num_palabras: int) -> Prosodia:
         variacion_tono_st=round(variacion, 2),
         num_pausas=len(pausas),
         pausa_media_s=round(float(np.mean(pausas)), 2) if pausas else 0.0,
+        proporcion_saturada=round(float(np.mean(np.abs(y) >= 0.99)), 4) if y.size else 0.0,
     )

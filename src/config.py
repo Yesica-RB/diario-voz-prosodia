@@ -14,6 +14,13 @@ RAIZ = Path(__file__).resolve().parent.parent
 # Para la demo se puede apuntar a otra base de datos con la variable DIARIO_DB.
 DB_PATH = Path(os.environ.get("DIARIO_DB", RAIZ / "data" / "historial" / "diario.db"))
 
+# --- Validación del audio (¿es fiable esta grabación?) ---
+MIN_VOZ_S = 5.0            # segundos mínimos de voz real
+MAX_SILENCIO = 0.60        # si más del 60 % es silencio, no es fiable
+MAX_PROB_SIN_VOZ = 0.60    # si Whisper cree que no hay voz con esta probabilidad o más
+MAX_SATURACION = 0.01      # si más del 1 % de las muestras están saturadas (clipping)
+MAX_INTENTOS = 2           # tras 2 audios no válidos, se guarda solo el texto
+
 # --- Baseline personal ---
 N_CALIBRACION = 5          # sesiones necesarias antes de empezar a comparar
 VENTANA_BASELINE = 14      # la media se calcula con las últimas N sesiones válidas
