@@ -27,11 +27,18 @@ MIN_VOZ_S = 5.0            # segundos mínimos de voz real
 MAX_SILENCIO = 0.60        # si más del 60 % es silencio, no es fiable
 MAX_PROB_SIN_VOZ = 0.60    # si Whisper cree que no hay voz con esta probabilidad o más
 MAX_SATURACION = 0.01      # si más del 1 % de las muestras están saturadas (clipping)
+MIN_SNR_DB = 15.0          # si la voz no supera al fondo en 15 dB, hay ruido o música (ver experimento 1)
 MAX_INTENTOS = 2           # tras 2 audios no válidos, se guarda solo el texto
 
 # --- Baseline personal ---
 N_CALIBRACION = 5          # sesiones necesarias antes de empezar a comparar
-VENTANA_BASELINE = 14      # la media se calcula con las últimas N sesiones válidas
+VENTANA_BASELINE = 14      # la referencia se calcula con las últimas N sesiones válidas
+# Cómo se calcula tu referencia:
+#   "robusta" → mediana y dispersión robusta (MAD), dando más peso a los días
+#               recientes. Un día raro no la arrastra y se adapta si tu voz cambia.
+#   "media"   → media y desviación típica clásicas, todos los días pesan igual.
+BASELINE_METODO = "robusta"
+VIDA_MEDIA_SESIONES = 7    # (solo "robusta") una sesión de hace 7 días pesa la mitad que la de hoy
 UMBRAL_PCT = 15.0          # una medida "destaca" si se aleja más de este % de tu media...
 UMBRAL_Z = 1.5             # ...y además está a más de 1,5 desviaciones de lo habitual
 SUELO_STD_PCT = 5.0        # desviación mínima (% de la media) para no exagerar con pocas sesiones
@@ -48,5 +55,13 @@ SAMPLE_RATE = 16000          # frecuencia a la que se carga todo el audio
 # --- Prosodia ---
 PITCH_FMIN = 65.0            # tono mínimo esperado de voz humana (Hz)
 PITCH_FMAX = 400.0           # tono máximo esperado (Hz)
-SILENCE_TOP_DB = 30          # dB por debajo del pico que se consideran silencio
 MIN_PAUSE_S = 0.25           # un silencio más corto que esto no cuenta como pausa
+
+# Detección de voz (qué partes del audio son voz y cuáles pausas):
+#   "silero"  → red neuronal ya entrenada (incluida en faster-whisper). Robusta
+#               a música y ruido de fondo. Es la opción por defecto.
+#   "energia" → por volumen (librosa). Más simple, pero con música de fondo
+#               confunde la música con voz y deja de ver las pausas.
+VAD_METODO = "silero"
+SILERO_UMBRAL = 0.5          # probabilidad de voz a partir de la cual un fragmento es voz
+SILENCE_TOP_DB = 30          # (solo "energia") dB por debajo del pico que son silencio

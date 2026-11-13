@@ -44,15 +44,42 @@ class Comparacion:
     frase: str
 
 
-def calcular(sesiones: list[dict]) -> dict[str, Referencia]:
-    """Media y desviación típica de cada medida en las sesiones dadas."""
+def _mediana_ponderada(valores: np.ndarray, pesos: np.ndarray) -> float:
+    orden = np.argsort(valores)
+    acumulado = np.cumsum(pesos[orden])
+    return float(valores[orden][np.searchsorted(acumulado, acumulado[-1] / 2)])
+
+
+def _referencia_robusta(valores: np.ndarray) -> tuple[float, float]:
+    """Mediana y MAD ponderadas: más peso a lo reciente, inmune a días raros.
+
+    Los valores llegan de más reciente a más antiguo. El peso se reduce a la
+    mitad cada VIDA_MEDIA_SESIONES sesiones (decaimiento exponencial).
+    El MAD se multiplica por 1,4826 para que sea comparable a una desviación típica.
+    """
+    pesos = 0.5 ** (np.arange(valores.size) / config.VIDA_MEDIA_SESIONES)
+    centro = _mediana_ponderada(valores, pesos)
+    mad = _mediana_ponderada(np.abs(valores - centro), pesos)
+    return centro, 1.4826 * mad
+
+
+def calcular(sesiones: list[dict], metodo: str | None = None) -> dict[str, Referencia]:
+    """Tu referencia personal en cada medida.
+
+    sesiones va de más reciente a más antigua (como la devuelve almacenamiento).
+    metodo: "robusta" o "media" (por defecto, el de config).
+    """
+    metodo = metodo or config.BASELINE_METODO
     referencia = {}
     for m in METRICAS:
         valores = np.array([s[m] for s in sesiones if s.get(m) is not None], dtype=float)
         if valores.size == 0:
             continue
-        media = float(valores.mean())
-        std = float(valores.std(ddof=1)) if valores.size > 1 else 0.0
+        if metodo == "robusta":
+            media, std = _referencia_robusta(valores)
+        else:
+            media = float(valores.mean())
+            std = float(valores.std(ddof=1)) if valores.size > 1 else 0.0
         # Con pocas sesiones la desviación puede salir casi 0 y cualquier cambio
         # parecería enorme: ponemos un mínimo proporcional a la media.
         std = max(std, abs(media) * config.SUELO_STD_PCT / 100)

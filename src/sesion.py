@@ -69,6 +69,7 @@ def combinar(prosodias: list[dict]) -> dict:
         "pausa_media_s": round(
             sum(p["pausa_media_s"] * p["num_pausas"] for p in prosodias) / num_pausas, 2
         ) if num_pausas else 0.0,
+        "snr_db": min(p.get("snr_db", 99.0) for p in prosodias),
     }
 
 

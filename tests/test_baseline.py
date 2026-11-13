@@ -32,3 +32,19 @@ def test_suelo_de_desviacion_con_valores_identicos():
     iguales = [{"ritmo_palabras_s": 3.0}] * 5
     ref = baseline.calcular(iguales)
     assert ref["ritmo_palabras_s"].std > 0
+
+
+def test_un_dia_raro_no_arrastra_la_referencia_robusta():
+    con_dia_raro = SESIONES + [{"ritmo_palabras_s": 6.0}]  # un día muy atípico
+    robusta = baseline.calcular(con_dia_raro, metodo="robusta")["ritmo_palabras_s"].media
+    clasica = baseline.calcular(con_dia_raro, metodo="media")["ritmo_palabras_s"].media
+    assert abs(robusta - 3.0) < 0.05      # la mediana apenas se mueve
+    assert clasica > 3.4                  # la media se va hacia el día raro
+
+
+def test_la_referencia_robusta_se_adapta_a_un_cambio_sostenido():
+    # Las 7 sesiones más recientes (primero en la lista) son más lentas que las antiguas
+    recientes = [{"ritmo_palabras_s": 2.5}] * 7
+    antiguas = [{"ritmo_palabras_s": 3.0}] * 7
+    ref = baseline.calcular(recientes + antiguas, metodo="robusta")["ritmo_palabras_s"]
+    assert ref.media == 2.5               # pesan más los días recientes

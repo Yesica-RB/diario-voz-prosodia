@@ -11,6 +11,7 @@ from dataclasses import dataclass, asdict
 import librosa
 import numpy as np
 import parselmouth
+from faster_whisper.vad import VadOptions, get_speech_timestamps
 
 from src import config
 
@@ -26,6 +27,7 @@ class Prosodia:
     num_pausas: int
     pausa_media_s: float
     proporcion_saturada: float   # muestras al límite (micro demasiado cerca o alto)
+    snr_db: float                # volumen de la voz frente al del fondo (dB): bajo = ruido o música
 
     def a_dict(self) -> dict:
         return asdict(self)
@@ -37,9 +39,50 @@ def cargar_audio(ruta: str) -> np.ndarray:
     return y
 
 
-def _tramos_de_voz(y: np.ndarray) -> np.ndarray:
-    """Devuelve los tramos [inicio, fin] (en muestras) donde hay sonido."""
+def _tramos_por_energia(y: np.ndarray) -> np.ndarray:
+    """Tramos con sonido según el volumen. Falla con música o ruido de fondo."""
     return librosa.effects.split(y, top_db=config.SILENCE_TOP_DB)
+
+
+def _tramos_por_silero(y: np.ndarray) -> np.ndarray:
+    """Tramos con VOZ según Silero VAD, una red neuronal ya entrenada.
+
+    En una prueba con voz real y música de fondo al 15 % del volumen,
+    el método por energía dejó de ver las 3 pausas y Silero las mantuvo.
+    """
+    opciones = VadOptions(
+        threshold=config.SILERO_UMBRAL,
+        min_silence_duration_ms=int(config.MIN_PAUSE_S * 1000),  # si no, une pausas < 2 s
+        speech_pad_ms=30,
+    )
+    tramos = get_speech_timestamps(y.astype(np.float32), opciones, config.SAMPLE_RATE)
+    return np.array([[t["start"], t["end"]] for t in tramos], dtype=int).reshape(-1, 2)
+
+
+def _tramos_de_voz(y: np.ndarray) -> np.ndarray:
+    """Devuelve los tramos [inicio, fin] (en muestras) donde se habla."""
+    if config.VAD_METODO == "silero":
+        try:
+            return _tramos_por_silero(y)
+        except Exception:  # degradación prevista: si Silero falla, se usa el método simple
+            return _tramos_por_energia(y)
+    return _tramos_por_energia(y)
+
+
+def _snr_db(y: np.ndarray, tramos: np.ndarray) -> float:
+    """Relación señal/ruido: cuánto más fuerte es la voz que el fondo (en las pausas).
+
+    Si en las pausas suena música o ruido, la SNR baja y las medidas dejan de
+    ser fiables (en el experimento 1, la música provocaba falsas alarmas).
+    """
+    en_voz = np.zeros(len(y), dtype=bool)
+    for inicio, fin in tramos:
+        en_voz[inicio:fin] = True
+    if not en_voz.any() or en_voz.all():
+        return 99.0 if en_voz.all() else 0.0
+    rms_voz = np.sqrt(np.mean(y[en_voz] ** 2))
+    rms_fondo = max(np.sqrt(np.mean(y[~en_voz] ** 2)), 1e-9)
+    return float(20 * np.log10(rms_voz / rms_fondo))
 
 
 def _pausas(tramos: np.ndarray) -> list[float]:
@@ -57,6 +100,7 @@ def _tono(y: np.ndarray) -> tuple[float, float]:
 
     Praat es el estándar en fonética y es ~200 veces más rápido que pYIN
     (0,03 s frente a 7 s para 20 s de audio) con el mismo resultado.
+
     """
     sonido = parselmouth.Sound(y, sampling_frequency=config.SAMPLE_RATE)
     pitch = sonido.to_pitch(pitch_floor=config.PITCH_FMIN, pitch_ceiling=config.PITCH_FMAX)
@@ -92,4 +136,5 @@ def extraer(ruta_audio: str, num_palabras: int) -> Prosodia:
         num_pausas=len(pausas),
         pausa_media_s=round(float(np.mean(pausas)), 2) if pausas else 0.0,
         proporcion_saturada=round(float(np.mean(np.abs(y) >= 0.99)), 4) if y.size else 0.0,
+        snr_db=round(_snr_db(y, tramos), 1),
     )

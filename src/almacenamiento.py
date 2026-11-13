@@ -20,6 +20,7 @@ METRICAS_GUARDADAS = [
     "variacion_tono_st",
     "num_pausas",
     "pausa_media_s",
+    "snr_db",
 ]
 TEXTOS_GUARDADOS = ["nota_libre", "anotacion"]
 

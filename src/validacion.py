@@ -30,6 +30,9 @@ def validar(prosodia: dict, num_palabras: int, prob_sin_voz: float) -> Validacio
     if num_palabras == 0 or prob_sin_voz >= config.MAX_PROB_SIN_VOZ:
         motivos.append("No he reconocido bien tu voz. ¿Hay mucho ruido alrededor?")
 
+    if prosodia.get("snr_db", 99) < config.MIN_SNR_DB:
+        motivos.append("Se oye ruido o música de fondo. Prueba en un sitio más tranquilo.")
+
     if prosodia.get("proporcion_saturada", 0) > config.MAX_SATURACION:
         motivos.append("El audio suena saturado. Aléjate un poco del micrófono.")
 
