@@ -14,6 +14,14 @@ RAIZ = Path(__file__).resolve().parent.parent
 # Para la demo se puede apuntar a otra base de datos con la variable DIARIO_DB.
 DB_PATH = Path(os.environ.get("DIARIO_DB", RAIZ / "data" / "historial" / "diario.db"))
 
+# --- Sesión ---
+# Las preguntas ancla son SIEMPRE las mismas: así la prosodia de cada día
+# se mide en condiciones parecidas y la comparación con la media es justa.
+PREGUNTAS_ANCLA = [
+    "¿Qué es lo que más te ha ocupado hoy?",
+    "¿Cómo te gustaría que fuera mañana?",
+]
+
 # --- Validación del audio (¿es fiable esta grabación?) ---
 MIN_VOZ_S = 5.0            # segundos mínimos de voz real
 MAX_SILENCIO = 0.60        # si más del 60 % es silencio, no es fiable
