@@ -49,7 +49,7 @@ qué se parece o se diferencia hoy de **tu propia forma habitual de hablar**.
 Requisitos: **Python 3.11** (recomendado con conda) y un micrófono.
 
 ```bash
-git clone <url-del-repositorio>
+git clone <https://github.com/Yesica-RB/diario-voz-prosodia>
 cd <carpeta-del-repositorio>
 
 conda create -n diario python=3.11 -y
