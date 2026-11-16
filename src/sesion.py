@@ -8,6 +8,7 @@ combinan las de las preguntas ancla en una sola medida de prosodia del día.
 import tempfile
 import time
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 from src import almacenamiento, baseline, config, prosodia, transcripcion, validacion
@@ -21,8 +22,12 @@ class Respuesta:
     segundos_proceso: float
 
 
-def procesar_audio(audio: bytes, con_prosodia: bool = True) -> Respuesta:
+def procesar_audio(audio: bytes, con_prosodia: bool = True,
+                   progreso: Callable[[str], None] = lambda paso: None) -> Respuesta:
     """Transcribe una grabación y, si se pide, mide su prosodia y la valida.
+
+    progreso(paso) se llama al empezar cada etapa, para que la interfaz
+    pueda enseñar qué está haciendo el sistema en cada momento.
 
     El audio se escribe en un fichero temporal y se borra al terminar:
     nunca se guarda la grabación, solo el texto y las medidas.
@@ -32,14 +37,17 @@ def procesar_audio(audio: bytes, con_prosodia: bool = True) -> Respuesta:
         f.write(audio)
         ruta = f.name
     try:
+        progreso("Transcribiendo tu voz")
         t = transcripcion.transcribir(ruta)
         if not con_prosodia:
             valida = validacion.Validacion(valida=t.num_palabras > 0,
                                            motivos=[] if t.num_palabras else ["No he oído nada."])
             return Respuesta(t.texto, None, valida, time.perf_counter() - inicio)
+        progreso("Midiendo ritmo, tono y pausas")
         p = prosodia.extraer(ruta, t.num_palabras).a_dict()
     finally:
         Path(ruta).unlink(missing_ok=True)
+    progreso("Comprobando la calidad del audio")
     v = validacion.validar(p, t.num_palabras, t.prob_sin_voz)
     return Respuesta(t.texto, p, v, time.perf_counter() - inicio)
 

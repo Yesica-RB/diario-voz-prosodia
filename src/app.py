@@ -14,9 +14,10 @@ import streamlit as st
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from src import almacenamiento, pantallas  # noqa: E402
+from src import almacenamiento, estilo, pantallas  # noqa: E402
 
 st.set_page_config(page_title="Tu diario de voz", page_icon="🎙", layout="centered")
+estilo.aplicar()
 
 PANTALLAS = {
     "bienvenida": pantallas.bienvenida,

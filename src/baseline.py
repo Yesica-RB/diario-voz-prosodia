@@ -38,6 +38,7 @@ class Comparacion:
     unidad: str
     valor: float
     media: float
+    desviacion: float # cuánto varías normalmente (para dibujar tu rango habitual)
     pct: float        # % de diferencia respecto a tu media
     z: float          # cuántas desviaciones típicas se aleja
     destaca: bool
@@ -99,7 +100,7 @@ def comparar(hoy: dict, referencia: dict[str, Referencia]) -> list[Comparacion]:
         destaca = abs(pct) >= config.UMBRAL_PCT and abs(z) >= config.UMBRAL_Z
         frase = f"{sube if pct > 0 else baja} ({abs(pct):.0f} %)"
         resultado.append(
-            Comparacion(m, nombre, unidad, valor, ref.media, pct, z, destaca, frase)
+            Comparacion(m, nombre, unidad, valor, ref.media, ref.std, pct, z, destaca, frase)
         )
     return resultado
 
