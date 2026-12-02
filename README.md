@@ -30,8 +30,12 @@ qué se parece o se diferencia hoy de **tu propia forma habitual de hablar**.
    dispersión medida con la MAD. Una medida solo se destaca si cambia a la vez
    **al menos un 15 %** y **al menos 1,5 desviaciones** respecto a lo habitual.
    Así se evitan avisos por cambios pequeños o por ruido.
-5. **Historial**: gráfica de cada medida con tu rango habitual, palabras más
-   frecuentes y lista de sesiones.
+5. **Historial**: racha de días, gráfica de cada medida explicada en lenguaje
+   normal y con tu rango habitual, palabras más frecuentes y lista de sesiones
+   (que puedes borrar una a una).
+6. **Nota libre con ruleta**: al final puedes hablar de lo que quieras o pedir una
+   pregunta al azar. Las preguntas ancla no cambian nunca; la ruleta solo existe en
+   la nota libre, porque ahí no se mide la voz.
 
 ### Privacidad
 
@@ -40,7 +44,9 @@ qué se parece o se diferencia hoy de **tu propia forma habitual de hablar**.
 - **El audio no se guarda.** Se analiza y se borra. Solo se guardan el texto y las
   medidas numéricas, en una base de datos SQLite local.
 - Antes de empezar se pide **consentimiento**, que puedes retirar en Ajustes.
-  Desde Ajustes también puedes **exportar** tus datos (JSON) o **borrarlos todos**.
+  Desde Ajustes también puedes **exportar** tus datos (JSON), **borrarlos todos** o
+  **volver a calibrar** tu voz (por ejemplo, si cambias de micrófono) sin borrar el
+  historial.
 
 ---
 
@@ -49,7 +55,7 @@ qué se parece o se diferencia hoy de **tu propia forma habitual de hablar**.
 Requisitos: **Python 3.11** (recomendado con conda) y un micrófono.
 
 ```bash
-git clone <https://github.com/Yesica-RB/diario-voz-prosodia>
+git clone <url-del-repositorio>
 cd <carpeta-del-repositorio>
 
 conda create -n diario python=3.11 -y

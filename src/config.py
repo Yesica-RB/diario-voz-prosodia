@@ -21,6 +21,20 @@ PREGUNTAS_ANCLA = [
     "¿Qué es lo que más te ha ocupado hoy?",
     "¿Cómo te gustaría que fuera mañana?",
 ]
+# Ruleta de la nota libre: aquí SÍ pueden variar, porque la nota libre
+# no se usa para medir la voz (solo se guarda el texto).
+PREGUNTAS_RULETA = [
+    "¿Qué ha sido lo mejor de hoy?",
+    "¿Hay algo que te ronde la cabeza?",
+    "¿Con quién has hablado hoy?",
+    "¿Qué te ha hecho reír últimamente?",
+    "¿Qué agradeces de hoy?",
+    "¿Qué te gustaría recordar de este día?",
+    "¿Algo que hayas aprendido hoy?",
+    "¿Cómo has dormido esta noche?",
+    "¿Qué canción describiría tu día?",
+    "¿Hay algo que te gustaría haber dicho y no dijiste?",
+]
 
 # --- Validación del audio (¿es fiable esta grabación?) ---
 MIN_VOZ_S = 5.0            # segundos mínimos de voz real

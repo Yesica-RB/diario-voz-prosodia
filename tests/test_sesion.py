@@ -1,6 +1,7 @@
 """Pruebas de la sesión y del almacenamiento. Ejecutar con:  python -m pytest tests"""
 
 import sqlite3
+from datetime import datetime
 
 from src import almacenamiento, config, sesion
 
@@ -40,3 +41,20 @@ def test_solo_texto_no_cuenta_para_la_media(tmp_path, monkeypatch):
     assert sesion.guardar_solo_texto(["algo que dije"])
     assert almacenamiento.num_sesiones_baseline() == 0
     assert not sesion.guardar_solo_texto([""])      # sin texto no se guarda nada
+
+
+def test_eliminar_una_sesion_y_recalibrar(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "diario.db")
+    prosodia = {"ritmo_palabras_s": 3.0, "tono_medio_hz": 190.0,
+                "pausa_media_s": 0.6, "variacion_tono_st": 4.0}
+    ids = [almacenamiento.guardar_sesion("hola", prosodia,
+                                         fecha=datetime(2026, 11, d)) for d in (1, 2, 3)]
+    almacenamiento.eliminar_sesion(ids[0])
+    assert almacenamiento.num_sesiones_baseline() == 2
+
+    # Recalibrar no borra el historial, pero las sesiones previas dejan de contar
+    almacenamiento.recalibrar()
+    assert len(almacenamiento.todas()) == 2
+    assert almacenamiento.num_sesiones_baseline() == 0
+    almacenamiento.guardar_sesion("nueva", prosodia)
+    assert almacenamiento.num_sesiones_baseline() == 1

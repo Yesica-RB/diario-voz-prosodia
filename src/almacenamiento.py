@@ -25,6 +25,13 @@ METRICAS_GUARDADAS = [
 TEXTOS_GUARDADOS = ["nota_libre", "anotacion"]
 
 _FICHERO_CONSENTIMIENTO = "consentimiento.json"
+_FICHERO_PREFERENCIAS = "preferencias.json"
+PREFERENCIAS_POR_DEFECTO = {
+    "nombre": "",                # para el saludo de Inicio
+    "celebraciones": True,       # globos y animaciones
+    "ver_transcripcion": False,  # abrir la transcripción al terminar
+    "referencia_desde": None,    # fecha ISO: solo cuentan para tu media las sesiones desde aquí
+}
 
 
 @contextmanager
@@ -82,21 +89,30 @@ def anadir_anotacion(id_sesion: int, anotacion: str) -> None:
         con.execute("UPDATE sesiones SET anotacion = ? WHERE id = ?", (anotacion, id_sesion))
 
 
+def _filtro_referencia() -> tuple[str, tuple]:
+    """Sesiones que cuentan para la media: válidas y, si recalibraste, posteriores a esa fecha."""
+    desde = preferencias().get("referencia_desde")
+    if desde:
+        return "cuenta_baseline = 1 AND fecha >= ?", (desde,)
+    return "cuenta_baseline = 1", ()
+
+
 def sesiones_baseline(limite: int = config.VENTANA_BASELINE) -> list[dict]:
     """Últimas sesiones válidas para calcular la media, de más reciente a más antigua."""
     inicializar()
+    filtro, args = _filtro_referencia()
     with _conexion() as con:
         filas = con.execute(
-            "SELECT * FROM sesiones WHERE cuenta_baseline = 1 ORDER BY fecha DESC LIMIT ?",
-            (limite,),
+            f"SELECT * FROM sesiones WHERE {filtro} ORDER BY fecha DESC LIMIT ?", (*args, limite)
         ).fetchall()
     return [dict(f) for f in filas]
 
 
 def num_sesiones_baseline() -> int:
     inicializar()
+    filtro, args = _filtro_referencia()
     with _conexion() as con:
-        return con.execute("SELECT COUNT(*) FROM sesiones WHERE cuenta_baseline = 1").fetchone()[0]
+        return con.execute(f"SELECT COUNT(*) FROM sesiones WHERE {filtro}", args).fetchone()[0]
 
 
 def todas() -> list[dict]:
@@ -111,17 +127,54 @@ def exportar_json() -> str:
     return json.dumps(todas(), ensure_ascii=False, indent=2)
 
 
+def eliminar_sesion(id_sesion: int) -> None:
+    """Borra una sola sesión del historial."""
+    inicializar()
+    with _conexion() as con:
+        con.execute("DELETE FROM sesiones WHERE id = ?", (id_sesion,))
+
+
 def eliminar_todo() -> None:
-    """Borra todo el historial (derecho a eliminar los datos)."""
+    """Borra todo el historial y tus preferencias (derecho a eliminar los datos)."""
     inicializar()
     with _conexion() as con:
         con.execute("DELETE FROM sesiones")
+    _ruta(_FICHERO_PREFERENCIAS).unlink(missing_ok=True)
+
+
+# --- Preferencias (Ajustes) ---
+
+def _ruta(nombre: str):
+    return config.DB_PATH.parent / nombre
+
+
+def preferencias() -> dict:
+    try:
+        guardadas = json.loads(_ruta(_FICHERO_PREFERENCIAS).read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        guardadas = {}
+    return {**PREFERENCIAS_POR_DEFECTO, **guardadas}
+
+
+def guardar_preferencia(clave: str, valor) -> None:
+    datos = preferencias() | {clave: valor}
+    _ruta(_FICHERO_PREFERENCIAS).parent.mkdir(parents=True, exist_ok=True)
+    _ruta(_FICHERO_PREFERENCIAS).write_text(json.dumps(datos, ensure_ascii=False))
+
+
+def recalibrar() -> None:
+    """Empieza tu referencia de cero (p. ej. si cambias de micro o de habitación).
+
+    No borra nada: las sesiones anteriores siguen en el historial,
+    pero ya no cuentan para tu media.
+    """
+    guardar_preferencia("referencia_desde", datetime.now().isoformat(timespec="seconds"))
 
 
 # --- Consentimiento ---
 
 def _ruta_consentimiento():
-    return config.DB_PATH.parent / _FICHERO_CONSENTIMIENTO
+    return _ruta(_FICHERO_CONSENTIMIENTO)
 
 
 def hay_consentimiento() -> bool:

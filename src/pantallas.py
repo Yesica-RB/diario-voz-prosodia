@@ -5,6 +5,7 @@ que guarda el destino en st.session_state y vuelve a dibujar la app.
 El aspecto visual (colores, tarjetas) está en estilo.py.
 """
 
+import random
 import re
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -36,15 +37,16 @@ def ir_a(pantalla: str, **datos) -> None:
 def nueva_sesion() -> None:
     """Deja el estado listo para grabar una sesión desde cero."""
     estado.update(paso=0, intentos=0, textos=[], prosodias=[], aviso=None,
-                  nota_libre=None, resultado=None, cancelando=False)
+                  nota_libre=None, resultado=None, cancelando=False, pregunta_ruleta=None)
 
 
 def cabecera(con_inicio: bool = True) -> None:
     """Barra superior con el nombre de la app y el botón de volver a Inicio."""
     izq, der = st.columns([5, 1.3])
-    izq.markdown('<span class="serif" style="font-size:1.1rem">🎙 Tu diario de voz</span>',
-                 unsafe_allow_html=True)
-    if con_inicio and der.button("🏠 Inicio", key="ir_inicio", use_container_width=True):
+    izq.markdown(f'<span class="display" style="font-size:1.15rem;font-weight:800">'
+                 f'{estilo.icono("graphic_eq")} Tu diario de voz</span>', unsafe_allow_html=True)
+    if con_inicio and der.button("Inicio", icon=":material/home:", key="ir_inicio",
+                                 use_container_width=True):
         ir_a("inicio")
 
 
@@ -61,17 +63,19 @@ def _procesar(audio_bytes: bytes, con_prosodia: bool = True) -> sesion.Respuesta
 # ---------- P1 · Bienvenida y consentimiento ----------
 
 def bienvenida() -> None:
-    estilo.hero("Bienvenida", "Tu diario de voz",
-                [("🎙 Cuéntale tu día", ""), ("📊 Compárate contigo", ""), ("🔒 Todo en tu dispositivo", "")])
+    estilo.portada("Tu diario de voz", "Cuéntale tu día en voz alta y descubre cómo suena.")
+    estilo.burbujas([
+        ("mic", "¿Cómo funciona?",
+         "Cada día respondes en voz alta a dos preguntas. La app compara <b>tu voz de hoy "
+         "con tu propia media</b> y te enseña los cambios en tu ritmo, tu tono y tus pausas."),
+        ("psychology_alt", "¿Qué no hace?",
+         "<b>No diagnostica emociones.</b> La voz cambia por muchos motivos (cansancio, un "
+         "resfriado, unos retenedores nuevos…) y la interpretación es siempre tuya."),
+        ("lock", "¿Y mi privacidad?",
+         "Tu audio se procesa <b>solo en este dispositivo</b> y no se guarda: solo el texto y "
+         "las medidas, que puedes exportar o borrar cuando quieras."),
+    ])
     st.write("")
-    estilo.tarjeta(
-        "<p>Cada día respondes en voz alta a dos preguntas. La app compara <b>tu voz de hoy "
-        "con tu propia media</b> y te enseña los cambios en tu ritmo, tu tono y tus pausas.</p>"
-        "<p><b>No diagnostica emociones.</b> La voz cambia por muchos motivos (cansancio, un "
-        "resfriado, unos retenedores nuevos…) y la interpretación es siempre tuya.</p>"
-        "<p style='margin-bottom:0'>Tu audio se procesa <b>solo en este dispositivo</b> y no se "
-        "guarda: solo el texto y las medidas, que puedes exportar o borrar cuando quieras.</p>"
-    )
     st.caption("Al pulsar Aceptar confirmas que has leído esta información. "
                "El navegador te pedirá permiso para usar el micrófono.")
     c1, c2 = st.columns(2)
@@ -94,7 +98,9 @@ def sin_consentimiento() -> None:
 
 def _saludo() -> str:
     hora = datetime.now().hour
-    return "Buenos días" if hora < 14 else "Buenas tardes" if hora < 21 else "Buenas noches"
+    if 6 <= hora < 14:
+        return "Buenos días"
+    return "Buenas tardes" if 14 <= hora < 21 else "Buenas noches"
 
 
 def _hoy_en_texto() -> str:
@@ -112,39 +118,51 @@ def _racha(sesiones: list[dict]) -> int:
     return racha
 
 
+def _frase_calibracion(n: int) -> str:
+    faltan = config.N_CALIBRACION - n
+    if n == 0:
+        return "Graba tu primera sesión y empiezo a conocer tu voz"
+    if faltan == 1:
+        return "¡Solo una sesión más y empiezo a compararte contigo misma!"
+    return f"Me faltan {faltan} sesiones para conocer bien tu voz"
+
+
 def inicio() -> None:
     sesiones = almacenamiento.todas()
     n = almacenamiento.num_sesiones_baseline()
+    nombre = almacenamiento.preferencias()["nombre"].strip()
     chips = []
     if (racha := _racha(sesiones)) > 0:
-        chips.append((f"🔥 {racha} {'día' if racha == 1 else 'días'} seguidos", "coral"))
+        chips.append((f"{estilo.icono('local_fire_department')} {racha} "
+                      f"{'día seguido' if racha == 1 else 'días seguidos'}", "coral"))
     if sesiones:
         chips.append((f"Última sesión: {_fecha_amable(sesiones[-1]['fecha'])}", ""))
-    estilo.hero(_hoy_en_texto(), f"{_saludo()}, ¿qué tal tu día?", chips)
+    saludo = f"{_saludo()}, {nombre}" if nombre else _saludo()
+    estilo.hero(_hoy_en_texto(), f"{saludo}, ¿qué tal tu día?", chips)
 
     if estado.get("mensaje"):
-        st.toast(estado.pop("mensaje"), icon="✅")
+        st.toast(estado.pop("mensaje"), icon=":material/check_circle:")
 
     st.write("")
     with st.container(key="cta"):
-        if st.button("🎙  Grabar hoy", type="primary", use_container_width=True):
+        if st.button("GRABAR HOY", icon=":material/mic:", type="primary", use_container_width=True):
             nueva_sesion()
             ir_a("pregunta")
 
     if n < config.N_CALIBRACION:
-        texto = (f"<span class='eti'>Calibrando tu voz</span><br>{estilo.puntos(n, config.N_CALIBRACION)}"
-                 f"&nbsp; {n} de {config.N_CALIBRACION} sesiones · después podré compararte contigo misma")
+        texto = (f"<span class='eti'>Calibrando tu voz · {n} de {config.N_CALIBRACION}</span><br>"
+                 f"{estilo.puntos(n, config.N_CALIBRACION)}&nbsp; {estilo.escribiendo(_frase_calibracion(n))}")
     else:
-        texto = (f"<span class='eti'>Tu perfil</span><br>✅ Listo · {n} sesiones válidas. "
-                 "Cada día te comparo con tus últimas sesiones.")
+        texto = (f"<span class='eti'>Tu perfil</span><br>{estilo.icono('verified')} Listo · {n} sesiones "
+                 f"válidas. {estilo.escribiendo('Cada día te comparo con tus últimas sesiones')}")
     st.write("")
     estilo.tarjeta(texto)
 
     st.write("")
     c1, c2 = st.columns(2)
-    if c1.button("📈 Historial", use_container_width=True):
+    if c1.button("Historial", icon=":material/insights:", use_container_width=True):
         ir_a("historial")
-    if c2.button("⚙️ Ajustes", use_container_width=True):
+    if c2.button("Ajustes", icon=":material/settings:", use_container_width=True):
         ir_a("ajustes")
 
 
@@ -159,21 +177,31 @@ def pregunta() -> None:
                     config.PREGUNTAS_ANCLA[paso])
 
     if estado.aviso:  # P9a · el audio anterior no era fiable
-        st.warning(
-            f"**El audio no se ha oído bien** · intento {estado.intentos} de "
-            f"{config.MAX_INTENTOS}\n\n" + "\n\n".join(estado.aviso), icon="⚠️"
-        )
+        estilo.aviso("El audio no se ha oído bien", estado.aviso)
 
     # La clave cambia con cada intento: así aparece una grabadora vacía
     audio = st.audio_input("Pulsa el micro, habla con calma y vuelve a pulsar para parar",
                            key=f"audio_{paso}_{estado.intentos}")
-    st.caption("💡 Busca un sitio tranquilo y habla al menos 15-20 segundos. "
+    if estado.intentos:
+        estilo.intentos(estado.intentos, config.MAX_INTENTOS)
+    st.caption("Busca un sitio tranquilo y habla al menos 15-20 segundos. "
                "Si el navegador no te deja grabar, revisa el permiso del micrófono.")
+
+    if paso > 0:  # poder repasar (o rehacer) la respuesta anterior
+        with st.expander(f"Lo que has dicho en la pregunta {paso}"):
+            st.write(estado.textos[-1] or "_(sin texto)_")
 
     if audio is not None:
         _tras_respuesta_ancla(_procesar(audio.getvalue()))
 
-    _cancelar()
+    _cancelar(con_atras=paso > 0)
+
+
+def _volver_atras() -> None:
+    """Descarta la última respuesta y vuelve a la pregunta anterior para regrabarla."""
+    estado.textos.pop()
+    estado.prosodias.pop()
+    ir_a("pregunta", paso=estado.paso - 1, intentos=0, aviso=None, cancelando=False)
 
 
 def _tras_respuesta_ancla(r: sesion.Respuesta) -> None:
@@ -193,10 +221,14 @@ def _tras_respuesta_ancla(r: sesion.Respuesta) -> None:
     ir_a("solo_texto", guardado=guardado)
 
 
-def _cancelar() -> None:
+def _cancelar(con_atras: bool = False) -> None:
     st.write("")
     if not estado.get("cancelando"):
-        if st.button("Cancelar sesión"):
+        c1, c2, _ = st.columns([1.3, 1.3, 2])
+        if con_atras and c1.button(f"Volver a la pregunta {estado.paso}", icon=":material/arrow_back:",
+                                   help="Borra esa respuesta para que puedas grabarla otra vez"):
+            _volver_atras()
+        if (c2 if con_atras else c1).button("Cancelar sesión"):
             estado.cancelando = True
             st.rerun()
         return
@@ -215,13 +247,22 @@ def _cancelar() -> None:
 def nota() -> None:
     cabecera()
     estilo.pasos(len(config.PREGUNTAS_ANCLA), len(config.PREGUNTAS_ANCLA) + 1)
-    estilo.pregunta("Opcional", "¿Quieres añadir algo más?")
-    st.caption("Solo se guarda el texto: no se usa para comparar tu voz.")
+    sugerida = estado.get("pregunta_ruleta")
+    estilo.pregunta("Opcional · nota libre", sugerida or "¿Quieres añadir algo más?")
+    st.caption("Habla de lo que quieras. Aquí no se mide tu voz, así que da igual si hay ruido: "
+               "solo se guarda lo que digas, como texto, en tu diario.")
+    if st.button("Otra pregunta" if sugerida else "Dame una pregunta", icon=":material/casino:"):
+        opciones = [p for p in config.PREGUNTAS_RULETA if p != sugerida]
+        estado.pregunta_ruleta = random.choice(opciones)
+        st.rerun()
     audio = st.audio_input("Pulsa el micro para grabar", key="audio_nota")
     if audio is not None:
         r = _procesar(audio.getvalue(), con_prosodia=False)
-        _cerrar(r.texto or None)
-    if st.button("Saltar →"):
+        texto = r.texto or None
+        if texto and sugerida:
+            texto = f"{sugerida}\n{texto}"
+        _cerrar(texto)
+    if st.button("Saltar", icon=":material/arrow_forward:"):
         _cerrar(None)
 
 
@@ -237,19 +278,19 @@ def resultado() -> None:
     cabecera()
     r = estado.resultado
     p = r["prosodia"]
+    prefs = almacenamiento.preferencias()
 
     if r["modo"] == "calibracion":
         st.markdown(f"<div class='eti'>Calibrando · {estilo.puntos(r['num_sesion'], config.N_CALIBRACION)}"
                     f"</div>", unsafe_allow_html=True)
         st.header(f"Sesión {r['num_sesion']} de {config.N_CALIBRACION} guardada")
-        estilo.tarjetas_simples([
-            ("Ritmo", f"{p['ritmo_palabras_s']:.2f}", "pal/s"),
-            ("Tono", f"{p['tono_medio_hz']:.0f}", "Hz"),
-            ("Pausas", f"{p['pausa_media_s']:.2f}", "s"),
-            ("Entonación", f"{p['variacion_tono_st']:.2f}", "st"),
-        ])
+        st.markdown("Estos son **tus números de hoy**. Solos no dicen mucho: cada voz es "
+                    "distinta. Cuando te conozca, te diré si hoy son más altos o más bajos "
+                    "**de lo que es normal en ti**.")
+        estilo.tarjetas_simples(p)
         if r["num_sesion"] >= config.N_CALIBRACION:
-            st.balloons()
+            if prefs["celebraciones"]:
+                st.balloons()
             st.success("¡Calibración completada! Desde la próxima sesión te compararé contigo misma.")
         else:
             st.caption(f"Te faltan {config.N_CALIBRACION - r['num_sesion']} sesiones "
@@ -258,10 +299,10 @@ def resultado() -> None:
         st.markdown("<div class='eti'>Hoy frente a tu media</div>", unsafe_allow_html=True)
         estilo.tarjeta(f"<div class='resumen'>{baseline.resumen(r['comparaciones'])}</div>")
         estilo.tarjetas_comparacion(r["comparaciones"])
-        st.caption("La banda violeta es tu rango habitual y el punto, hoy. "
+        st.caption("La banda verde es tu rango habitual y el punto, hoy. "
                    "Los cambios describen tu voz; no dicen cómo te sientes.")
 
-    with st.expander("Ver transcripción"):
+    with st.expander("Ver transcripción", expanded=prefs["ver_transcripcion"]):
         st.write(sesion.texto_de_sesion(estado.textos))
 
     if r["pide_seguimiento"]:
@@ -303,10 +344,10 @@ def seguimiento() -> None:
 def solo_texto() -> None:
     cabecera()
     if estado.get("guardado"):
-        st.warning("**No se ha podido analizar tu voz de hoy.** Guardo solo el texto: "
-                   "esta sesión **no contará para tu media**.", icon="⚠️")
+        estilo.aviso("No se ha podido analizar tu voz de hoy",
+                     ["Guardo solo el texto: esta sesión no contará para tu media."])
     else:
-        st.error("No he detectado voz en la grabación, así que no he guardado nada.", icon="⚠️")
+        estilo.aviso("No he detectado voz en la grabación", ["Así que no he guardado nada."])
     if st.button("Continuar", type="primary"):
         ir_a("inicio")
 
@@ -316,6 +357,12 @@ def solo_texto() -> None:
 METRICAS_GRAFICO = {"Ritmo": "ritmo_palabras_s", "Tono": "tono_medio_hz",
                     "Pausas": "pausa_media_s", "Entonación": "variacion_tono_st"}
 PERIODOS = {"Última semana": 7, "Último mes": 30, "Todo": None}
+TITULARES = {  # cómo contar la media de cada medida en lenguaje normal
+    "ritmo_palabras_s": lambda v: f"De media hablas a <em>{v:.1f} palabras por segundo</em>",
+    "tono_medio_hz": lambda v: f"Tu tono medio está en <em>{v:.0f} Hz</em>",
+    "pausa_media_s": lambda v: f"Tus pausas duran de media <em>{v:.2f} segundos</em>",
+    "variacion_tono_st": lambda v: f"Tu voz sube y baja unos <em>{v:.1f} semitonos</em>",
+}
 
 
 def historial() -> None:
@@ -323,31 +370,113 @@ def historial() -> None:
     st.title("Tu evolución")
     sesiones = almacenamiento.todas()
     if not sesiones:
-        st.info("Todavía no hay sesiones. Graba la primera desde Inicio.")
+        st.info("Todavía no hay sesiones. Graba la primera desde Inicio.", icon=":material/mic:")
         return
 
     df = pd.DataFrame(sesiones)
     df["fecha"] = pd.to_datetime(df["fecha"])
+    estilo.cifras([
+        (str(racha := _racha(sesiones)), "días seguidos" if racha else "días seguidos · ¡empieza hoy!", "fuego"),
+        (str(df["fecha"].dt.date.nunique()), "días con diario", ""),
+        (str(len(df)), "sesiones en total", ""),
+    ])
 
-    c1, c2 = st.columns(2)
-    nombre = c1.radio("Medida", list(METRICAS_GRAFICO), horizontal=True)
-    periodo = c2.radio("Periodo", list(PERIODOS), horizontal=True, index=1)
+    evolucion, lista = st.tabs(["Tu voz", f"Sesiones ({len(df)})"])
+    with evolucion:
+        _evolucion(df)
+    with lista:
+        _lista_sesiones(df)
+
+
+def _evolucion(df: pd.DataFrame) -> None:
+    nombre = st.segmented_control("Medida", list(METRICAS_GRAFICO), default="Ritmo",
+                                  label_visibility="collapsed") or "Ritmo"
+    periodo = st.segmented_control("Periodo", list(PERIODOS), default="Último mes",
+                                   label_visibility="collapsed") or "Todo"
     if dias := PERIODOS[periodo]:
         df = df[df["fecha"] >= pd.Timestamp.now() - pd.Timedelta(days=dias)]
 
-    validas = df[df["cuenta_baseline"] == 1]
+    columna = METRICAS_GRAFICO[nombre]
+    validas = df[df["cuenta_baseline"] == 1].dropna(subset=[columna])
     if validas.empty:
         st.caption("No hay sesiones válidas en este periodo.")
+        return
+
+    # Un punto por día (si un día grabaste dos veces, se hace la media)
+    por_dia = (validas.assign(dia=validas["fecha"].dt.normalize())
+               .groupby("dia", as_index=False)[columna].mean()
+               .rename(columns={"dia": "fecha", columna: "valor"}))
+
+    st.write("")
+    estilo.tarjeta(
+        f"<div class='titular'>{TITULARES[columna](por_dia['valor'].mean())}</div>"
+        f"<div class='explica'>{estilo.MEDIDAS[columna][3]}</div>"
+        f"<div class='explica'>{_tendencia(por_dia['valor'].tolist(), columna)}</div>"
+    )
+    calibrada = almacenamiento.num_sesiones_baseline() >= config.N_CALIBRACION
+    st.altair_chart(_grafico(por_dia, nombre, columna, calibrada), use_container_width=True)
+    leyenda = "<i style='background:#17A672'></i>cada día <i style='background:#F0644E;margin-left:1rem'></i>el último"
+    if calibrada:
+        leyenda += "<i style='background:#B5E6CB;margin-left:1rem'></i>tu rango habitual"
     else:
-        st.altair_chart(_grafico(validas, nombre), use_container_width=True)
+        leyenda += " · tu rango habitual aparecerá al terminar la calibración"
+    st.markdown(f"<div class='leyenda'><span>{leyenda}</span></div>", unsafe_allow_html=True)
 
     if palabras := _palabras_frecuentes(df["texto"].fillna("").tolist()):
+        st.write("")
         chips = "".join(f'<span class="chip">{p}</span>' for p in palabras)
         estilo.tarjeta(f"<span class='eti'>Palabras que más repites</span><div class='chips'>{chips}</div>")
 
-    st.subheader("Sesiones")
+
+def _tendencia(valores: list[float], columna: str) -> str:
+    """Compara la segunda mitad del periodo con la primera, en una frase."""
+    if len(valores) < 4:
+        return "Con unos días más podré decirte si va cambiando."
+    mitad = len(valores) // 2
+    antes, despues = sum(valores[:mitad]) / mitad, sum(valores[mitad:]) / (len(valores) - mitad)
+    pct = (despues - antes) / antes * 100 if antes else 0.0
+    if abs(pct) < 5:
+        return "Se mantiene bastante estable en este periodo."
+    frase = baseline.METRICAS[columna][2 if pct > 0 else 3]
+    return f"Últimamente {frase} que al principio del periodo ({pct:+.0f} %)."
+
+
+def _grafico(datos: pd.DataFrame, nombre: str, columna: str, calibrada: bool) -> alt.Chart:
+    """Tus días como puntos sobre tu rango habitual sombreado; el último, destacado."""
+    capas, extremos, banda = [], [datos["valor"].min(), datos["valor"].max()], None
+    if calibrada and (ref := baseline.calcular(almacenamiento.sesiones_baseline()).get(columna)):
+        banda = estilo.rango_habitual(ref.media, ref.std)
+        extremos += list(banda)
+    holgura = (max(extremos) - min(extremos)) * 0.15 or abs(max(extremos)) * 0.1 or 1
+    suelo, techo = min(extremos) - holgura, max(extremos) + holgura
+    datos = datos.assign(suelo=suelo)
+    x = alt.X("fecha:T", title=None, axis=alt.Axis(format="%d %b", tickCount="day", labelAngle=0,
+                                                   grid=False, labelColor="#62716A"))
+    y = alt.Y("valor:Q", title=None, scale=alt.Scale(domain=[suelo, techo], nice=False),
+              axis=alt.Axis(labelColor="#62716A", gridColor="#EEF5F1", tickCount=4))
+    tooltip = [alt.Tooltip("fecha:T", title="Día", format="%d/%m"),
+               alt.Tooltip("valor:Q", title=nombre, format=".2f")]
+    base = alt.Chart(datos).encode(x=x, y=y, tooltip=tooltip)
+    if banda:
+        capas.append(alt.Chart(pd.DataFrame({"bajo": [banda[0]], "alto": [banda[1]]}))
+                     .mark_rect(color="#B5E6CB", opacity=0.55)
+                     .encode(y=alt.Y("bajo:Q", scale=alt.Scale(domain=[suelo, techo], nice=False)), y2="alto:Q"))
+    capas += [
+        base.mark_area(opacity=0.3, interpolate="monotone", color=alt.Gradient(
+            gradient="linear", x1=1, x2=1, y1=1, y2=0,
+            stops=[alt.GradientStop(color="#FFFFFF", offset=0), alt.GradientStop(color=estilo.VERDE, offset=1)]))
+        .encode(y2="suelo:Q"),
+        base.mark_line(color=estilo.VERDE, strokeWidth=3, interpolate="monotone"),
+        base.mark_circle(size=90, color=estilo.VERDE, opacity=1),
+        alt.Chart(datos.tail(1)).encode(x=x, y=y, tooltip=tooltip)
+        .mark_circle(size=260, color=estilo.CORAL, stroke="#fff", strokeWidth=3, opacity=1),
+    ]
+    return alt.layer(*capas).properties(height=280).configure_view(strokeWidth=0)
+
+
+def _lista_sesiones(df: pd.DataFrame) -> None:
     for s in reversed(df.to_dict("records")):
-        etiqueta = s["fecha"].strftime("%d/%m/%Y · %H:%M")
+        etiqueta = f"{DIAS[s['fecha'].weekday()].capitalize()} {s['fecha']:%d/%m · %H:%M}"
         if not s["cuenta_baseline"]:
             etiqueta += " · no cuenta para la media"
         with st.expander(etiqueta):
@@ -356,35 +485,19 @@ def historial() -> None:
                 st.markdown(f"**Nota libre:** {s['nota_libre']}")
             if s.get("anotacion"):
                 st.markdown(f"**Anotación:** {s['anotacion']}")
-
-    st.divider()
-    _gestion_datos()
-
-
-def _grafico(validas: pd.DataFrame, nombre: str) -> alt.Chart:
-    """Tus días como puntos sobre tu rango habitual sombreado."""
-    columna = METRICAS_GRAFICO[nombre]
-    datos = validas[["fecha", columna]].rename(columns={columna: "valor"})
-    capas = []
-    referencia = baseline.calcular(almacenamiento.sesiones_baseline()).get(columna)
-    if referencia and almacenamiento.num_sesiones_baseline() >= config.N_CALIBRACION:
-        bajo, alto = estilo.rango_habitual(referencia.media, referencia.std)
-        banda = pd.DataFrame({"bajo": [bajo], "alto": [alto]})
-        capas.append(alt.Chart(banda).mark_rect(color=estilo.VIOLETA, opacity=0.12)
-                     .encode(y="bajo:Q", y2="alto:Q"))
-    linea = alt.Chart(datos).mark_line(color=estilo.VIOLETA, strokeWidth=2.5, interpolate="monotone",
-                                        point=alt.OverlayMarkDef(filled=True, size=70, color=estilo.VIOLETA))
-    capas.append(linea.encode(
-        x=alt.X("fecha:T", title=None, axis=alt.Axis(format="%d %b")),
-        y=alt.Y("valor:Q", title=nombre, scale=alt.Scale(zero=False)),
-        tooltip=[alt.Tooltip("fecha:T", title="Día", format="%d/%m %H:%M"),
-                 alt.Tooltip("valor:Q", title=nombre, format=".2f")],
-    ))
-    return alt.layer(*capas).properties(height=260).configure_view(strokeWidth=0)
+            if s["cuenta_baseline"] and pd.notna(s.get("ritmo_palabras_s")):
+                st.caption(f"Ritmo {s['ritmo_palabras_s']:.2f} pal/s · Tono {s['tono_medio_hz']:.0f} Hz · "
+                           f"Pausas {s['pausa_media_s']:.2f} s · Entonación {s['variacion_tono_st']:.2f} st")
+            with st.popover("Eliminar", icon=":material/delete:"):
+                st.write("¿Seguro? Esta sesión se borrará para siempre.")
+                if st.button("Sí, eliminarla", key=f"borrar_{s['id']}", type="primary"):
+                    almacenamiento.eliminar_sesion(int(s["id"]))
+                    st.toast("Sesión eliminada", icon=":material/delete:")
+                    st.rerun()
 
 
 def _palabras_frecuentes(textos: list[str], cuantas: int = 8) -> list[str]:
-    preguntas = " ".join(config.PREGUNTAS_ANCLA).lower()
+    preguntas = " ".join(config.PREGUNTAS_ANCLA + config.PREGUNTAS_RULETA).lower()
     palabras = [
         p for t in textos for p in re.findall(r"[a-záéíóúñü]+", t.lower())
         if len(p) > 3 and p not in PALABRAS_VACIAS and p not in preguntas
@@ -397,23 +510,56 @@ def _palabras_frecuentes(textos: list[str], cuantas: int = 8) -> list[str]:
 def ajustes() -> None:
     cabecera()
     st.title("Ajustes")
-    estilo.tarjeta("🔒 Tus datos se guardan <b>solo en este ordenador</b>. No se guarda ninguna "
-                   "grabación: solo el texto y las medidas de voz.")
-    st.caption(f"Archivo de datos: `{config.DB_PATH}`")
-    _gestion_datos()
-    st.divider()
-    if st.button("Retirar mi consentimiento"):
+    prefs = almacenamiento.preferencias()
+
+    estilo.seccion("person", "Tú")
+    nombre = st.text_input("¿Cómo quieres que te llame?", value=prefs["nombre"],
+                           placeholder="Tu nombre (opcional)", max_chars=30)
+    if nombre != prefs["nombre"]:
+        almacenamiento.guardar_preferencia("nombre", nombre.strip())
+        st.toast("Guardado", icon=":material/check_circle:")
+
+    estilo.seccion("tune", "Experiencia")
+    for clave, texto in [("celebraciones", "Celebraciones (globos al terminar la calibración)"),
+                         ("ver_transcripcion", "Enseñar la transcripción abierta al terminar")]:
+        valor = st.toggle(texto, value=prefs[clave], key=f"pref_{clave}")
+        if valor != prefs[clave]:
+            almacenamiento.guardar_preferencia(clave, valor)
+
+    estilo.seccion("graphic_eq", "Tu voz")
+    n = almacenamiento.num_sesiones_baseline()
+    desde = prefs["referencia_desde"]
+    st.markdown(f"Tu referencia se basa en **{n} {'sesión válida' if n == 1 else 'sesiones válidas'}**"
+                + (f" desde el {datetime.fromisoformat(desde):%d/%m/%Y}." if desde else "."))
+    st.caption("Si cambias de micrófono o de habitación, o tu voz ha cambiado (un resfriado largo, "
+               "unos retenedores…), puedes empezar la calibración de cero. No se borra nada: tus "
+               "sesiones siguen en el historial, pero dejan de contar para tu media.")
+    with st.popover("Volver a calibrar mi voz", icon=":material/restart_alt:"):
+        st.write(f"Empezarás otra vez con {config.N_CALIBRACION} sesiones de calibración.")
+        if st.button("Sí, empezar de cero", type="primary"):
+            almacenamiento.recalibrar()
+            ir_a("inicio", mensaje="Calibración reiniciada. ¡A por la primera sesión!")
+
+    estilo.seccion("lock", "Privacidad")
+    estilo.tarjeta(f"{estilo.icono('shield_lock')} Tus datos se guardan <b>solo en este ordenador</b>. "
+                   "No se guarda ninguna grabación: solo el texto y las medidas de voz.")
+    st.write("")
+    c1, c2 = st.columns(2)
+    c1.download_button("Exportar mis datos", almacenamiento.exportar_json(), icon=":material/download:",
+                       file_name="diario_voz.json", mime="application/json", use_container_width=True)
+    with c2.popover("Eliminar todos mis datos", icon=":material/delete_forever:", use_container_width=True):
+        st.write("Se borrarán **todas** tus sesiones y ajustes. No se puede deshacer.")
+        if st.button("Sí, eliminar todo", type="primary"):
+            almacenamiento.eliminar_todo()
+            ir_a("inicio", mensaje="Todos tus datos se han eliminado.")
+    if st.button("Retirar mi consentimiento", icon=":material/block:"):
         almacenamiento.retirar_consentimiento()
         ir_a("bienvenida")
 
-
-def _gestion_datos() -> None:
-    st.download_button("⬇️ Exportar mis datos (JSON)", almacenamiento.exportar_json(),
-                       file_name="diario_voz.json", mime="application/json")
-    if st.checkbox("Quiero eliminar todos mis datos"):
-        if st.button("Eliminar ahora", type="primary"):
-            almacenamiento.eliminar_todo()
-            ir_a("inicio", mensaje="Todos tus datos se han eliminado.")
+    estilo.seccion("info", "Sobre la app")
+    st.caption("La app describe tu voz comparándola contigo misma; no diagnostica emociones ni es una "
+               "herramienta clínica. La transcripción (Whisper) y el análisis de la voz (Praat, "
+               "Silero) funcionan en tu ordenador, sin conexión.")
 
 
 def _fecha_amable(iso: str) -> str:
